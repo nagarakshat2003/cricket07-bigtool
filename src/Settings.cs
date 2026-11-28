@@ -29,14 +29,30 @@ namespace BigTool
                 int eq = line.IndexOf('=');
                 string key = eq < 0 ? line : line.Substring(0, eq).Trim();
                 string val = eq < 0 ? "" : line.Substring(eq + 1).Trim();
-                switch (key.ToLowerInvariant())
-                {
-                    case "game": s.Game = val.Length == 0 ? null : Clean(val); break;
-                    case "protect": if (val.Length > 0) s.Protect.Add(Clean(val)); break;
-                    default: throw new InvalidDataException("unknown setting '" + key + "' in " + s.FilePath + " line " + n);
-                }
+                string k = key.ToLowerInvariant();
+                if (k != "game" && k != "protect") throw new InvalidDataException("unknown setting '" + key + "' in " + s.FilePath + " line " + n);
+                if (val.Length == 0) continue;
+                CheckFullPath(val, s.FilePath, n);
+                if (k == "game") s.Game = Clean(val);
+                else s.Protect.Add(Clean(val));
             }
             return s;
+        }
+
+        /// <summary>
+        /// A setting that is not a full path, or was saved in the wrong encoding, would silently protect nothing,
+        /// so it is an error rather than a guess.
+        /// </summary>
+        static void CheckFullPath(string raw, string file, int line)
+        {
+            string fix = "; set it again with BigTool config (" + file + " line " + line + ")";
+            if (raw.IndexOf('\uFFFD') >= 0)
+                throw new InvalidDataException("setting has unreadable characters (the file was probably saved in the wrong encoding)" + fix);
+            string v = raw.Trim().Trim('"').Trim();
+            bool unc = v.StartsWith("\\\\") || v.StartsWith("//");
+            bool drive = v.Length >= 3 && char.IsLetter(v[0]) && v[1] == ':' && (v[2] == '\\' || v[2] == '/');
+            if (!(unc || drive) || v.Contains("%"))
+                throw new InvalidDataException("setting '" + raw + "' is not a full path like C:\\Games\\EA SPORTS(TM) Cricket 07" + fix);
         }
 
         public void Save()

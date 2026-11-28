@@ -236,6 +236,29 @@ namespace BigTool.Tests
             return game;
         }
 
+        public static void TestGameFlagDoesNotUnprotectConfiguredGame()
+        {
+            string dir = TestData.TempDir("cmd-gameflag");
+            string game = FakeGame(dir);
+            Assert.Equal(0, Run(dir, "config", "game", game).Code, "configure game");
+            string other = Path.Combine(dir, "other");
+            Directory.CreateDirectory(other);
+            var r = Run(dir, "extract", MakeArchive(dir), Path.Combine(game, "x"), "--game", other);
+            Assert.Equal(1, r.Code, "still refused");
+            Assert.Contains("refusing to write inside the game folder", r.Err, "message");
+            Assert.True(!Directory.Exists(Path.Combine(game, "x")), "nothing written");
+        }
+
+        public static void TestManifestHasNoLocalPath()
+        {
+            string dir = TestData.TempDir("cmd-manifest-src");
+            string outDir = Path.Combine(dir, "out");
+            Run(dir, "extract", MakeArchive(dir), outDir);
+            string text = File.ReadAllText(Path.Combine(outDir, Manifest.FileName));
+            Assert.Contains("source=t.big", text, "file name only");
+            Assert.True(text.IndexOf(dir, StringComparison.OrdinalIgnoreCase) < 0, "no local folder in manifest");
+        }
+
         public static void TestConfigShowsNotSet()
         {
             string dir = TestData.TempDir("cmd-config-empty");

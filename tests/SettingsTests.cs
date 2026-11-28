@@ -42,6 +42,35 @@ namespace BigTool.Tests
             Assert.Contains("unknown setting 'gmae'", e.Message, "message");
         }
 
+        public static void TestLoadRejectsPathsThatWouldProtectNothing()
+        {
+            string home = TestData.TempDir("set-unsafe");
+            foreach (var bad in new[] { "protect=Mods", "protect=%USERPROFILE%\\Mods", "protect=C:", "protect=C:Mods", "game=..\\game" })
+            {
+                File.WriteAllText(Path.Combine(home, Settings.FileName), bad + "\n");
+                var e = Assert.Throws<InvalidDataException>(() => Settings.Load(home), bad);
+                Assert.Contains("full path", e.Message, bad + " message");
+            }
+        }
+
+        public static void TestLoadRejectsMangledText()
+        {
+            string home = TestData.TempDir("set-mangled");
+            // A path saved as ANSI and read as UTF-8 comes back with U+FFFD in place of the accented letter.
+            File.WriteAllBytes(Path.Combine(home, Settings.FileName), new byte[] { 0x70, 0x72, 0x6F, 0x74, 0x65, 0x63, 0x74, 0x3D, 0x43, 0x3A, 0x5C, 0x4D, 0xE9, 0x0A });
+            var e = Assert.Throws<InvalidDataException>(() => Settings.Load(home), "mangled");
+            Assert.Contains("BigTool config", e.Message, "says how to fix");
+        }
+
+        public static void TestLoadAcceptsUncAndAccents()
+        {
+            string home = TestData.TempDir("set-unc");
+            File.WriteAllText(Path.Combine(home, Settings.FileName), "protect=\\\\server\\share\\mods\nprotect=C:\\Mods Crickét\n", new System.Text.UTF8Encoding(false));
+            var s = Settings.Load(home);
+            Assert.Equal(2, s.Protect.Count, "both loaded");
+            Assert.Equal("C:\\Mods Crickét", s.Protect[1], "accent kept");
+        }
+
         static string GameFolder(string name, bool withGob)
         {
             string dir = TestData.TempDir(name);

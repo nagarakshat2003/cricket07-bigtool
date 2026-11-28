@@ -16,6 +16,7 @@ Do these in order the first time, and again if `BigTool.exe` is missing.
 ## Rules
 
 - **Change game files only with `install`.** Never copy, edit, rename or delete files in the game folder by hand. `install` backs up and logs; `uninstall` undoes.
+- **Change settings only with `BigTool config`.** Never edit `bigtool-settings.txt` by hand. BigTool rejects relative paths, `%VARIABLES%` and wrongly encoded text in it, because they would silently protect nothing.
 - **Work in `work\`** (in this folder), never inside the game folder or a protected folder. BigTool enforces this.
 - **Never modify `data.gob` or `Cricket07.exe`.**
 - **After every change, tell the user** what you changed (file, old and new values), and that `BigTool uninstall --last` undoes it.

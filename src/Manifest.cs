@@ -29,7 +29,7 @@ namespace BigTool
         public static PackLayout FromArchive(BigArchive a)
         {
             var l = new PackLayout();
-            l.Source = a.Path;
+            l.Source = Path.GetFileName(a.Path); // file name only: extracted folders get shared, and full paths reveal user names
             l.Alignment = a.Alignment();
             l.HeaderDelta = (long)a.HeaderSizeField - a.TableEnd;
             l.PreData = a.PreData;

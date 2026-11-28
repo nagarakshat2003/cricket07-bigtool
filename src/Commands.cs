@@ -140,9 +140,13 @@ namespace BigTool
         static void RefuseGameFolder(Options o, string path)
         {
             RefuseProtected(path);
-            string game = GameDirOrNull(o);
-            if (game != null && IsInside(path, game))
-                throw new InvalidOperationException("refusing to write inside the game folder; use install");
+            // Both the --game folder and the configured one: --game must never switch protection off.
+            string source;
+            var games = new List<string> { GameLocator.Find(Settings.Load(Home()), out source) };
+            if (!string.IsNullOrEmpty(o.Game)) games.Add(Settings.Clean(o.Game));
+            foreach (var game in games)
+                if (game != null && IsInside(path, game))
+                    throw new InvalidOperationException("refusing to write inside the game folder; use install");
         }
 
         // ---------- config ----------

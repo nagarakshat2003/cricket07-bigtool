@@ -29,7 +29,7 @@ $env:BIGTOOL_HOME = Join-Path $out 'home'
 New-Item -ItemType Directory -Force $env:BIGTOOL_HOME | Out-Null
 $settings = @('# BigTool settings (integration test)', "game=$GameDir")
 if ($PatchDir) { $settings += "protect=$PatchDir" }
-$settings | Set-Content -Encoding ASCII (Join-Path $env:BIGTOOL_HOME 'bigtool-settings.txt')
+$settings | Set-Content -Encoding UTF8 (Join-Path $env:BIGTOOL_HOME 'bigtool-settings.txt')
 
 $script:failed = 0
 function Pass($name) { Write-Host "PASS $name" }
@@ -60,7 +60,8 @@ function Test-RoundTrip($name, $archive) {
 
 # Record the game folder so we can prove it is unchanged at the end.
 function Get-Snapshot {
-    Get-ChildItem -LiteralPath $GameDir -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }
+    $dirs = @($GameDir); if ($PatchDir) { $dirs += $PatchDir }
+    foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks } }
 }
 $before = Get-Snapshot
 
@@ -147,18 +148,21 @@ if ($i.Code -eq 0 -and $installedOk -and $i.Out -match 'WARNING: .* is not an en
 else { Fail 'Install-Undo' "install=$($i.Code) $($i.Err) installed=$installedOk uninstall=$($u.Code) $($u.Err)" }
 
 # 8. Refuses to extract into the real game folder (and into the patch folder, which the test settings protect).
+# The source archive deliberately doesn't exist: the refusal comes first, so if protection ever broke,
+# the command would fail with "file not found" rather than write into a real folder.
+$noSuch = Join-Path $out 'no-such-archive.big'
 $target = Join-Path $GameDir 'bigtool-test'
-$r = Invoke-Tool @('extract', $stockCfg, $target)
+$r = Invoke-Tool @('extract', $noSuch, $target)
 if ($r.Code -eq 1 -and $r.Err -match 'refusing to write inside the game folder' -and -not (Test-Path -LiteralPath $target)) { Pass 'Refuse-GameFolder' }
 else { Fail 'Refuse-GameFolder' "code=$($r.Code) err=$($r.Err)" }
 if ($PatchDir) {
     $pt = Join-Path $PatchDir 'bigtool-test'
-    $r = Invoke-Tool @('extract', $stockCfg, $pt)
+    $r = Invoke-Tool @('extract', $noSuch, $pt)
     if ($r.Code -eq 1 -and $r.Err -match 'refusing to write inside a protected folder' -and -not (Test-Path -LiteralPath $pt)) { Pass 'Refuse-Protected' }
     else { Fail 'Refuse-Protected' "code=$($r.Code) err=$($r.Err)" }
 }
 
-# The real game folder must be exactly as it was.
+# The real game folder (and patch folder, if given) must be exactly as it was.
 $after = Get-Snapshot
 if (-not (Compare-Object @($before) @($after))) { Pass 'GameFolder-Unchanged' } else { Fail 'GameFolder-Unchanged' 'files changed' }
 

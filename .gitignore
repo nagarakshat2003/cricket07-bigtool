@@ -10,6 +10,15 @@ install-log.txt
 names.txt
 bigtool-settings.txt
 
+# Game data extracted anywhere in this folder: EA's copyright, never commit it
+*.big
+*.gob
+*.o
+*.fsh
+*.ffn
+*.vp6
+_manifest.txt
+
 # Internal planning notes
 docs/superpowers/
 docs/design.md
