@@ -1,0 +1,16 @@
+# Build output
+BigTool.exe
+test-output/
+*.tmp
+
+# Your own data: never publish
+work/
+backups/
+install-log.txt
+names.txt
+bigtool-settings.txt
+
+# Internal planning notes
+docs/superpowers/
+docs/design.md
+.superpowers/

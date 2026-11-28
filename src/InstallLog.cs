@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace BigTool
+{
+    /// <summary>The only code that writes into the game folder: installs with backups, logged so they can be undone.</summary>
+    public static class InstallLog
+    {
+        public const string LogName = "install-log.txt";
+
+        class Line
+        {
+            public string Id, Action, Name, Backup, Game;
+            public string Text { get { return Id + "\t" + Action + "\t" + Name + "\t" + (Backup ?? "-") + "\t" + Game; } }
+
+            public static Line Parse(string s)
+            {
+                var p = s.Split('\t');
+                if (p.Length < 5) return null;
+                var l = new Line();
+                l.Id = p[0]; l.Action = p[1]; l.Name = p[2]; l.Backup = p[3] == "-" ? null : p[3]; l.Game = p[4];
+                return l;
+            }
+        }
+
+        static string LogPath(string home) { return Path.Combine(home, LogName); }
+
+        static List<Line> ReadLog(string home)
+        {
+            string p = LogPath(home);
+            if (!File.Exists(p)) return new List<Line>();
+            return File.ReadAllLines(p).Where(s => s.Trim().Length > 0).Select(Line.Parse).Where(l => l != null).ToList();
+        }
+
+        static void WriteLog(string home, IEnumerable<Line> lines)
+        {
+            Directory.CreateDirectory(home);
+            File.WriteAllLines(LogPath(home), lines.Select(l => l.Text).ToArray());
+        }
+
+        static HashSet<string> GameNames(string gameDir, TextWriter o)
+        {
+            string gob = Path.Combine(gameDir, "Data", "data.gob");
+            if (!File.Exists(gob))
+            {
+                o.WriteLine("WARNING: data.gob not found; names not checked");
+                return null;
+            }
+            using (var a = BigArchive.Open(gob))
+                return new HashSet<string>(a.Entries.Select(e => e.Name), StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>One file changed in the game folder; Backup is null when the file was new.</summary>
+        public class Change
+        {
+            public string Name, Backup, Game;
+            public Change(string name, string backup, string game) { Name = name; Backup = backup; Game = game; }
+        }
+
+        static readonly string[] RefusedExtensions = { ".exe", ".dll" };
+
+        public static int Install(IList<string> files, string gameDir, string home, TextWriter o)
+        {
+            return Install(files, gameDir, home, o, false);
+        }
+
+        public static int Install(IList<string> files, string gameDir, string home, TextWriter o, bool force)
+        {
+            if (files.Count == 0) throw new ArgumentException("usage: BigTool install <file>... [--game <dir>]");
+            if (!Directory.Exists(gameDir)) throw new DirectoryNotFoundException("game folder not found: " + gameDir);
+            foreach (var f in files)
+                if (!File.Exists(f)) throw new FileNotFoundException("file not found: " + f);
+            var dupe = files.GroupBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (dupe != null) throw new ArgumentException("two files have the same name: " + dupe.Key);
+            if (!force)
+                foreach (var f in files)
+                {
+                    string name = Path.GetFileName(f);
+                    if (RefusedExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                        throw new InvalidOperationException("refusing to install " + name + ": program files are not game data (use --force if you really mean it)");
+                    if (new FileInfo(f).Length == 0)
+                        throw new InvalidOperationException("refusing to install " + name + ": the file is empty (use --force if you really mean it)");
+                }
+
+            var known = GameNames(gameDir, o);
+            var log = ReadLog(home);
+            string id = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+            while (log.Any(l => l.Id == id)) id += "x";
+            string backupDir = Path.Combine(home, "backups", id);
+
+            var done = new List<Line>();
+            var outputs = new List<string>();
+            foreach (var src in files)
+            {
+                string name = Path.GetFileName(src);
+                string target = Path.Combine(gameDir, name);
+                var line = new Line { Id = id, Name = name, Game = gameDir };
+                try
+                {
+                    if (File.Exists(target))
+                    {
+                        Directory.CreateDirectory(backupDir);
+                        line.Backup = Path.Combine(backupDir, name);
+                        File.Copy(target, line.Backup, true);
+                        File.SetAttributes(line.Backup, FileAttributes.Normal);
+                        line.Action = "replaced";
+                    }
+                    else line.Action = "new";
+                    File.Copy(src, target, true);
+                    done.Add(line);
+                }
+                catch (Exception ex)
+                {
+                    // The failed copy may have damaged or created the target: undo it too, unless it is untouched.
+                    if (line.Action != null && TargetChanged(target, line.Backup)) done.Add(line);
+                    throw Failed("could not install " + name + " (" + ex.Message.TrimEnd('.') + ")", done, backupDir, ex);
+                }
+                if (known != null && !known.Contains(name))
+                    outputs.Add("WARNING: " + name + " is not an entry in data.gob; the game will probably ignore it");
+                outputs.Add(line.Action == "new" ? "installed " + name + " (new)" : "installed " + name + " (replaced, backup " + line.Backup + ")");
+            }
+            try
+            {
+                log.AddRange(done);
+                WriteLog(home, log);
+            }
+            catch (Exception ex)
+            {
+                throw Failed("could not write the install log (" + ex.Message.TrimEnd('.') + ")", done, backupDir, ex);
+            }
+            foreach (var s in outputs) o.WriteLine(s);
+            o.WriteLine(done.Count + " files installed (install " + id + ")");
+            return 0;
+        }
+
+        static bool TargetChanged(string target, string backup)
+        {
+            try
+            {
+                if (backup == null) return File.Exists(target);
+                if (!File.Exists(target)) return true;
+                return !File.ReadAllBytes(target).SequenceEqual(File.ReadAllBytes(backup));
+            }
+            catch { return true; }
+        }
+
+        static IOException Failed(string what, List<Line> done, string backupDir, Exception cause)
+        {
+            string report = UndoPartial(done.Select(l => new Change(l.Name, l.Backup, l.Game)).ToList(), backupDir);
+            return new IOException(what + "; " + (report.Length == 0 ? "nothing was changed" : report), cause);
+        }
+
+        /// <summary>
+        /// Undoes changes newest first. Returns "" when everything was restored (the backup folder is then removed),
+        /// otherwise a report naming each file not restored and keeping its backup.
+        /// </summary>
+        public static string UndoPartial(IList<Change> done, string backupDir)
+        {
+            var failures = new List<string>();
+            for (int i = done.Count - 1; i >= 0; i--)
+            {
+                var c = done[i];
+                string target = Path.Combine(c.Game, c.Name);
+                try
+                {
+                    if (c.Backup != null) File.Copy(c.Backup, target, true);
+                    else if (File.Exists(target)) File.Delete(target);
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(c.Name + " not restored (" + ex.Message.TrimEnd('.') + ")" +
+                                 (c.Backup != null ? "; backup kept at " + c.Backup : "; it was a new file, delete it by hand"));
+                }
+            }
+            if (failures.Count > 0) return "ROLLBACK INCOMPLETE: " + string.Join("; ", failures);
+            try
+            {
+                if (Directory.Exists(backupDir))
+                {
+                    foreach (var f in Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+                    Directory.Delete(backupDir, true);
+                }
+            }
+            catch { /* everything was restored; a leftover backup folder is harmless */ }
+            return "";
+        }
+
+        public static int Uninstall(bool all, string gameDir, string home, TextWriter o)
+        {
+            var log = ReadLog(home);
+            var mine = log.Where(l => string.Equals(l.Game.TrimEnd('\\'), gameDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToList();
+            if (mine.Count == 0)
+            {
+                o.WriteLine("nothing to uninstall");
+                return 0;
+            }
+            var ids = mine.Select(l => l.Id).Distinct().ToList();
+            ids.Reverse();
+            if (!all) ids = ids.Take(1).ToList();
+            int files = 0;
+            foreach (var id in ids)
+            {
+                var lines = mine.Where(l => l.Id == id).Reverse().ToList();
+                foreach (var l in lines)
+                {
+                    string target = Path.Combine(l.Game, l.Name);
+                    if (l.Action == "replaced")
+                    {
+                        if (l.Backup == null || !File.Exists(l.Backup)) throw new FileNotFoundException("backup missing for " + l.Name + ": " + l.Backup);
+                        File.Copy(l.Backup, target, true);
+                        o.WriteLine("restored " + l.Name);
+                    }
+                    else
+                    {
+                        if (File.Exists(target)) File.Delete(target);
+                        o.WriteLine("removed " + l.Name);
+                    }
+                    files++;
+                }
+                log.RemoveAll(l => l.Id == id);
+                WriteLog(home, log);
+            }
+            o.WriteLine(files + " files undone (" + ids.Count + " installs)");
+            return 0;
+        }
+    }
+}
