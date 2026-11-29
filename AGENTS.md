@@ -22,6 +22,7 @@ Do these in order the first time, and again if `BigTool.exe` is missing.
 - **After every change, tell the user** what you changed (file, old and new values), and that `BigTool uninstall --last` undoes it.
 - **Before editing a file, check whether the game folder already holds a loose copy** (from a patch or mod). If it does, that copy is what the game uses: copy it to `work\`, edit it there, and install it.
 - Change a few values at a time so the user can tell what each change did.
+- **Edit so that only the values change.** The game's text files use Windows line endings (CRLF), and some tools convert them silently: `sed -i` in Git Bash turns them into LF. In PowerShell, a regex replace between `[IO.File]::ReadAllText` and `[IO.File]::WriteAllText`, both with `[Text.Encoding]::GetEncoding(28591)`, keeps every other byte. Before installing, check: replacing a number with one of the same length must leave the file's size, and the rebuilt archive's size, unchanged.
 
 ## Commands
 

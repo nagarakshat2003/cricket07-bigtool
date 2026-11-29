@@ -370,6 +370,7 @@ namespace BigTool
             RefuseGameFolder(o, outPath);
             if (File.Exists(outPath) && !o.Force) throw new IOException("output exists (use --force to overwrite): " + outPath);
             var layout = Packer.LayoutFor(dir, outPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             long size = BigWriter.Write(outPath, layout, n => File.ReadAllBytes(Packer.FileFor(dir, n)));
             w.WriteLine("packed " + layout.TableOrder.Count + " entries into " + outPath + " (" + size + " bytes)");
             return 0;
