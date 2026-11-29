@@ -373,6 +373,18 @@ namespace BigTool.Tests
             Assert.Equal(0, Run(dir, "pack", outDir, rebuilt, "--force").Code, "force");
         }
 
+        public static void TestPackCreatesMissingOutputFolder()
+        {
+            string dir = TestData.TempDir("cmd-packdir");
+            string outDir = Path.Combine(dir, "out");
+            Run(dir, "extract", MakeArchive(dir), outDir);
+            string rebuilt = Path.Combine(dir, "new", "deeper", "r.big");
+            var r = Run(dir, "pack", outDir, rebuilt);
+            Assert.Equal(0, r.Code, "pack exit: " + r.Err);
+            Assert.True(File.Exists(rebuilt), "archive written");
+            Assert.Equal(0, Run(dir, "verify", Path.Combine(dir, "t.big"), rebuilt).Code, "same contents");
+        }
+
         public static void TestVerifyReportsDifference()
         {
             string dir = TestData.TempDir("cmd-diff");
