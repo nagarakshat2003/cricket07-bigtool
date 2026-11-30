@@ -24,12 +24,13 @@ It reads and writes EA's **BIGF** archives (`.big` and the game's main archive `
 
 - **Loose files in the game folder override `data.gob`.** You never need to rewrite the 341 MB archive. An edited file placed in the game folder under the right name is used in place of the original.
 - **Rebuilt `.big` archives are accepted.** In a test, the game's pitch-physics config was extracted, its bounce values raised, and the archive rebuilt and installed. The ball bounced visibly higher.
+- **Bowling speeds can be changed.** `xml/config/deliveries.xml` sets a `min`/`max` release speed, in metres per second, for each of the 35 delivery types on each pitch type. In a test, these speeds were raised for every bowler type, the file was installed as a loose file, and bowlers were visibly quicker in a match. The in-game speed gun doesn't show the change, because it reads a separate display value (`MaxFake` in `xml/config/fastbowlers.xml`).
 - **Hashed file names are understood.** Files in `data.gob` are named by an MD5 hash of their internal path. For example, `misc/models/ballmarker` is stored as `44b859645e27003c6c8d622903fbcd98.o`. BigTool recovers about 200 real names automatically.
 - **Rebuilding is exact.** All 471 `.big` archives inside `data.gob` rebuild byte-for-byte identical when nothing is changed.
 
 ## Safety
 
-- **Every change to the game folder goes through `install`.** It backs up any file it replaces and logs the change, and `uninstall --last` or `uninstall --all` puts things back exactly.
+- **Every change to the game folder goes through `install` or `delete`.** They back up any file they replace or remove and log the change, and `uninstall --last` or `uninstall --all` puts things back exactly.
 - **If an install fails halfway** (for example because the game is running and has the file locked), everything from that install is rolled back.
 - **BigTool refuses** to extract or build files inside the game folder, to write into any folder you mark as protected, and to install `.exe`/`.dll` files or empty files.
 - **It never modifies** `data.gob` or `Cricket07.exe`.
@@ -44,7 +45,9 @@ It reads and writes EA's **BIGF** archives (`.big` and the game's main archive `
 | `pack <folder> <out.big>` | Rebuild a `.big` with its original layout |
 | `verify <a.big> <b.big>` | Compare two archives |
 | `install <file>...` | Put edited files into the game, with a backup |
-| `uninstall --last` / `--all` | Undo installs |
+| `uninstall --last` / `--all` | Undo installs and deletes |
+| `patched` | List loose files in the game folder that override `data.gob` |
+| `delete <name>...` | Remove patched files from the game, with a backup, so the game uses the originals again |
 | `names build`, `find <text>`, `hash <path>` | Work with the game's hashed file names |
 
 Full details for assistants are in [AGENTS.md](AGENTS.md). Technical notes on the file formats are in [docs/FORMAT.md](docs/FORMAT.md).
