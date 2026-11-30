@@ -236,6 +236,67 @@ namespace BigTool.Tests
             return game;
         }
 
+        public static void TestDeleteCommandRoundTrip()
+        {
+            string dir = TestData.TempDir("cmd-delete");
+            string game = FakeGame(dir);
+            string a = Path.Combine(game, "a.xml");
+            File.WriteAllText(a, "patch");
+            var d = Run(dir, "delete", "a.xml", "--game", game);
+            Assert.Equal(0, d.Code, "delete exit: " + d.Err);
+            Assert.Contains("1 files deleted", d.Out, "summary");
+            Assert.True(!File.Exists(a), "deleted");
+            var u = Run(dir, "uninstall", "--last", "--game", game);
+            Assert.Equal(0, u.Code, "uninstall exit: " + u.Err);
+            Assert.Equal("patch", File.ReadAllText(a), "restored");
+        }
+
+        public static void TestDeleteCommandRefusesProtectedGame()
+        {
+            string dir = TestData.TempDir("cmd-delete-protected");
+            string game = FakeGame(dir);
+            string a = Path.Combine(game, "a.xml");
+            File.WriteAllText(a, "patch");
+            Assert.Equal(0, Run(dir, "config", "protect", game).Code, "protect");
+            var d = Run(dir, "delete", "a.xml", "--game", game);
+            Assert.Equal(1, d.Code, "refused");
+            Assert.True(d.Err.StartsWith("ERROR: refusing to write inside a protected folder"), "message: " + d.Err);
+            Assert.True(File.Exists(a), "kept");
+        }
+
+        public static void TestDeleteCommandRefusesProtectedSubfolder()
+        {
+            string dir = TestData.TempDir("cmd-delete-protsub");
+            string game = FakeGame(dir);
+            string guarded = Path.Combine(game, "My Backups");
+            Directory.CreateDirectory(guarded);
+            string a = Path.Combine(guarded, "a.xml");
+            File.WriteAllText(a, "stock");
+            Assert.Equal(0, Run(dir, "config", "protect", guarded).Code, "protect");
+            var d = Run(dir, "delete", @"My Backups\a.xml", "--game", game, "--force");
+            Assert.Equal(1, d.Code, "refused");
+            Assert.True(File.Exists(a), "kept");
+            var p = Run(dir, "patched", "--game", game);
+            Assert.True(!p.Out.Contains("My Backups"), "not listed: " + p.Out);
+        }
+
+        public static void TestPatchedCommand()
+        {
+            string dir = TestData.TempDir("cmd-patched");
+            string game = FakeGame(dir);
+            File.WriteAllText(Path.Combine(game, "a.xml"), "patch");
+            var r = Run(dir, "patched", "--game", game);
+            Assert.Equal(0, r.Code, "exit: " + r.Err);
+            Assert.Contains("1 patched files", r.Out, "count");
+        }
+
+        public static void TestHelpListsDelete()
+        {
+            var r = Run(TestData.TempDir("cmd-help-delete"), "help");
+            Assert.Contains("BigTool delete <name>...", r.Out, "delete");
+            Assert.Contains("BigTool patched", r.Out, "patched");
+        }
+
         public static void TestGameFlagDoesNotUnprotectConfiguredGame()
         {
             string dir = TestData.TempDir("cmd-gameflag");

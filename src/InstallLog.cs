@@ -135,6 +135,139 @@ namespace BigTool
             return 0;
         }
 
+        /// <summary>
+        /// A name relative to the game folder, with '/' as '\'. Refuses rooted paths, ".." and anything that
+        /// resolves outside the game folder.
+        /// </summary>
+        static string RelativeGameName(string name, string gameDir)
+        {
+            string rel = (name ?? "").Trim().Replace('/', '\\');
+            while (rel.StartsWith(".\\")) rel = rel.Substring(2);
+            if (rel.Length == 0) throw new InvalidOperationException("refusing to delete an empty name");
+            if (Path.IsPathRooted(rel)) throw new InvalidOperationException("refusing to delete " + name + ": give a name relative to the game folder");
+            if (rel.Split('\\').Any(s => s == "..")) throw new InvalidOperationException("refusing to delete " + name + ": it points outside the game folder");
+            string game = Path.GetFullPath(gameDir).TrimEnd('\\') + "\\";
+            string full = Path.GetFullPath(Path.Combine(gameDir, rel));
+            if (!full.StartsWith(game, StringComparison.OrdinalIgnoreCase) || full.Length == game.Length)
+                throw new InvalidOperationException("refusing to delete " + name + ": it points outside the game folder");
+            // Rebuild from the full path: Windows drops trailing dots and spaces and collapses ".\", so every
+            // check below must see the name of the file that would really be deleted ("x.exe." is x.exe).
+            return full.Substring(game.Length);
+        }
+
+        static bool IsInside(string path, string dir)
+        {
+            string p = Path.GetFullPath(path).TrimEnd('\\') + "\\";
+            string d = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+            return p.StartsWith(d, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Deletes patched files from the game folder, backing each up and logging it so uninstall puts it back.</summary>
+        public static int Delete(IList<string> names, string gameDir, string home, TextWriter o, bool force)
+        {
+            return Delete(names, gameDir, home, o, force, new string[0]);
+        }
+
+        /// <summary>As Delete, also refusing any file inside one of the protected folders, even with force.</summary>
+        public static int Delete(IList<string> names, string gameDir, string home, TextWriter o, bool force, IList<string> protect)
+        {
+            if (names.Count == 0) throw new ArgumentException("usage: BigTool delete <name>... [--game <dir>] [--force]");
+            if (!Directory.Exists(gameDir)) throw new DirectoryNotFoundException("game folder not found: " + gameDir);
+            var rels = names.Select(n => RelativeGameName(n, gameDir)).ToList();
+            foreach (var rel in rels)
+            {
+                string file = Path.GetFileName(rel);
+                if (string.Equals(file, "data.gob", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("refusing to delete " + rel + ": it is the game's main archive");
+                if (RefusedExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
+                    throw new InvalidOperationException("refusing to delete " + rel + ": program files are never deleted");
+                foreach (var d in protect)
+                    if (IsInside(Path.Combine(gameDir, rel), d))
+                        throw new InvalidOperationException("refusing to delete " + rel + ": it is inside a protected folder: " + d);
+            }
+            var dupe = rels.GroupBy(r => r, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (dupe != null) throw new ArgumentException("the same file is named twice: " + dupe.Key);
+            foreach (var rel in rels)
+                if (!File.Exists(Path.Combine(gameDir, rel))) throw new FileNotFoundException("not in the game folder: " + rel);
+            if (!force)
+            {
+                var known = GameNames(gameDir, TextWriter.Null);
+                if (known == null) throw new InvalidOperationException("data.gob not found, so patched files can't be told apart (use --force if you really mean it)");
+                foreach (var rel in rels)
+                    if (!known.Contains(Path.GetFileName(rel)))
+                        throw new InvalidOperationException("refusing to delete " + rel + ": it is not an entry in data.gob, so the game has no copy to fall back on (use --force if you really mean it)");
+            }
+
+            var log = ReadLog(home);
+            string id = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+            while (log.Any(l => l.Id == id)) id += "x";
+            string backupDir = Path.Combine(home, "backups", id);
+            var done = new List<Line>();
+            var outputs = new List<string>();
+            foreach (var rel in rels)
+            {
+                string target = Path.Combine(gameDir, rel);
+                var line = new Line { Id = id, Action = "deleted", Name = rel, Game = gameDir, Backup = Path.Combine(backupDir, rel) };
+                FileAttributes attrs = FileAttributes.Normal;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(line.Backup));
+                    File.Copy(target, line.Backup, true);
+                    File.SetAttributes(line.Backup, FileAttributes.Normal);
+                    attrs = File.GetAttributes(target);
+                    if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(target, attrs & ~FileAttributes.ReadOnly);
+                    File.Delete(target);
+                    done.Add(line);
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(target)) File.SetAttributes(target, attrs); } catch { }
+                    throw Failed("could not delete " + rel + " (" + ex.Message.TrimEnd('.') + ")", done, backupDir, ex);
+                }
+                outputs.Add("deleted " + rel + " (backup " + line.Backup + ")");
+            }
+            try
+            {
+                log.AddRange(done);
+                WriteLog(home, log);
+            }
+            catch (Exception ex)
+            {
+                throw Failed("could not write the install log (" + ex.Message.TrimEnd('.') + ")", done, backupDir, ex);
+            }
+            foreach (var s in outputs) o.WriteLine(s);
+            o.WriteLine(done.Count + " files deleted (install " + id + ")");
+            return 0;
+        }
+
+        /// <summary>Lists loose files in the game folder (subfolders too) whose name is an entry in data.gob.</summary>
+        public static int Patched(string gameDir, NameMap names, TextWriter o)
+        {
+            return Patched(gameDir, names, o, new string[0]);
+        }
+
+        /// <summary>As Patched, skipping files inside any of the given folders (protected folders, BigTool's home).</summary>
+        public static int Patched(string gameDir, NameMap names, TextWriter o, IList<string> skip)
+        {
+            string gob = Path.Combine(gameDir, "Data", "data.gob");
+            if (!File.Exists(gob)) throw new FileNotFoundException("data.gob not found: " + gob);
+            var known = GameNames(gameDir, o);
+            string root = Path.GetFullPath(gameDir).TrimEnd('\\') + "\\";
+            var hits = Directory.GetFiles(gameDir, "*", SearchOption.AllDirectories)
+                .Where(f => !skip.Any(d => IsInside(f, d)))
+                .Select(f => Path.GetFullPath(f).Substring(root.Length))
+                .Where(rel => !string.Equals(rel, @"Data\data.gob", StringComparison.OrdinalIgnoreCase) && known.Contains(Path.GetFileName(rel)))
+                .OrderBy(rel => rel, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            foreach (var rel in hits)
+            {
+                string file = Path.GetFileName(rel);
+                o.WriteLine(rel + "\t" + file + "\t" + (names.PathFor(file) ?? "-"));
+            }
+            o.WriteLine(hits.Count + " patched files");
+            return 0;
+        }
+
         static bool TargetChanged(string target, string backup)
         {
             try
@@ -206,9 +339,10 @@ namespace BigTool
                 foreach (var l in lines)
                 {
                     string target = Path.Combine(l.Game, l.Name);
-                    if (l.Action == "replaced")
+                    if (l.Action == "replaced" || l.Action == "deleted")
                     {
                         if (l.Backup == null || !File.Exists(l.Backup)) throw new FileNotFoundException("backup missing for " + l.Name + ": " + l.Backup);
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));
                         File.Copy(l.Backup, target, true);
                         o.WriteLine("restored " + l.Name);
                     }

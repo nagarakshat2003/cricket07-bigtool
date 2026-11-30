@@ -81,6 +81,15 @@ namespace BigTool
                         if (o.Last == o.All) throw new ArgumentException("usage: BigTool uninstall --last | --all [--game <dir>]");
                         RefuseProtected(GameDir(o));
                         return InstallLog.Uninstall(o.All, GameDir(o), Home(), stdout);
+                    case "delete":
+                        RefuseProtected(GameDir(o));
+                        return InstallLog.Delete(o.Positional, GameDir(o), Home(), stdout, o.Force, Settings.Load(Home()).Protect);
+                    case "patched":
+                        Need(o, 0, "patched [--game <dir>]");
+                        // Skip only folders inside the game folder: protected ones, and BigTool's own home (backups).
+                        var skip = new List<string>(Settings.Load(Home()).Protect) { Home() }
+                            .Where(d => IsInside(d, GameDir(o)) && !IsInside(GameDir(o), d)).ToList();
+                        return InstallLog.Patched(GameDir(o), Names(), stdout, skip);
                     default: throw new ArgumentException("unknown command " + o.Command + " (see: BigTool help)");
                 }
             }
@@ -201,7 +210,9 @@ namespace BigTool
             new[] { "pack <dir> <out.big> [--force]", "Build a .big from a folder, keeping the layout in its _manifest.txt if present." },
             new[] { "verify <a.big> <b.big>", "Compare two archives entry by entry on decompressed contents." },
             new[] { "install <file>... [--game <dir>] [--force]", "Copy files into the game folder, backing up anything replaced, and log it. Refuses .exe/.dll and empty files unless --force." },
-            new[] { "uninstall --last | --all [--game <dir>]", "Undo installs from the log." },
+            new[] { "uninstall --last | --all [--game <dir>]", "Undo installs (and deletes) from the log." },
+            new[] { "delete <name>... [--game <dir>] [--force]", "Delete patched files from the game folder (names relative to it), backing each up and logging it; undo with uninstall. Only data.gob entries unless --force; never data.gob, .exe or .dll." },
+            new[] { "patched [--game <dir>]", "List loose files in the game folder that override data.gob entries." },
             new[] { "hash <internal path>...", "Print the hashed file name for each internal path." },
             new[] { "names build [--from <file>]...", "Recover real names for hashed entries in data.gob; writes names.txt." },
             new[] { "find <text>", "Search recovered names and hashes." },
