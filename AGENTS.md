@@ -15,7 +15,7 @@ Do these in order the first time, and again if `BigTool.exe` is missing.
 
 ## Rules
 
-- **Change game files only with `install`.** Never copy, edit, rename or delete files in the game folder by hand. `install` backs up and logs; `uninstall` undoes.
+- **Change game files only with `install` or `delete`.** Never copy, edit, rename or delete files in the game folder by hand. `install` and `delete` back up and log; `uninstall` undoes them. To remove a patch, use `delete`; run `patched` first to see which loose files override `data.gob`.
 - **Change settings only with `BigTool config`.** Never edit `bigtool-settings.txt` by hand. BigTool rejects relative paths, `%VARIABLES%` and wrongly encoded text in it, because they would silently protect nothing.
 - **Work in `work\`** (in this folder), never inside the game folder or a protected folder. BigTool enforces this.
 - **Never modify `data.gob` or `Cricket07.exe`.**
@@ -40,7 +40,9 @@ Run as `& "<this folder>\BigTool.exe" <command> ...` from PowerShell. Quote path
 | `pack <dir> <out.big> [--force]` | Rebuilds using `_manifest.txt`, keeping the original order, alignment, padding and header quirks. Unchanged files rebuild byte-identical (for archives with RefPack entries, only when extracted with `--raw`). Extra files in the folder are appended. Entries are stored uncompressed, which the game accepts. Without a manifest, it uses the game's model-archive layout: name order, 256-byte alignment, `L234` tag. |
 | `verify <a.big> <b.big>` | `MISSING`/`EXTRA`/`DIFFERENT <name>` lines, then `RESULT: same contents, byte-identical`, `RESULT: same contents, not byte-identical`, or `RESULT: <n> differences` (exit 1). Compares decompressed contents. |
 | `install <file>... [--game <dir>] [--force]` | Copies files into the game folder, backs up replaced files to `backups\<id>\`, and logs to `install-log.txt`. Warns if a name isn't an entry in `data.gob`. If anything fails, the whole call is rolled back (`nothing was changed`). If the rollback also fails, the error starts `ROLLBACK INCOMPLETE`, names each file, and keeps its backup. Refuses `.exe`, `.dll` and empty files unless `--force`. |
-| `uninstall --last \| --all [--game <dir>]` | Undoes installs, newest first. |
+| `uninstall --last \| --all [--game <dir>]` | Undoes installs and deletes, newest first. |
+| `delete <name>... [--game <dir>] [--force]` | Deletes patched files from the game folder. Names are relative to it, such as `Misc\<name>`; `/` also works. Each file is backed up to `backups\<id>\` and logged as `deleted`, so `uninstall` puts it back. Prints `deleted <name> (backup <path>)`, then `<n> files deleted (install <id>)`. Only names that are `data.gob` entries unless `--force`. Never deletes `data.gob`, `.exe` or `.dll` files, anything in a protected folder, or anything outside the game folder, even with `--force`. Names are checked as Windows resolves them, so `x.exe.` counts as `x.exe`. If anything fails, the whole call is rolled back. |
+| `patched [--game <dir>]` | Lists loose files in the game folder, subfolders included, that override `data.gob` entries. Protected folders inside the game folder are skipped. Each line is `<relative path>\t<stored name>\t<recovered path or ->`, then `<n> patched files`. |
 | `hash <internal path>...` | `misc/models/ballmarker -> 44b859645e27003c6c8d622903fbcd98` |
 | `names build [--from <file>]...` | Recovers names by scanning `Cricket07.exe` and `data.gob`, merging into `names.txt`. |
 | `find <text>` | `<path>\t<stored name>\t<archive>` per match, then `<n> matches` (exit 1 if none). |
@@ -75,6 +77,8 @@ $bt = ".\BigTool.exe"; $gob = "C:\Games\EA SPORTS(TM) Cricket 07\Data\data.gob"
 ## Useful knowledge
 
 - `field_physics.cfg`: per pitch condition (Hard, Damp, Dusty, Normal, Green), `Hardness` is bounce. Stock values are 0.15–0.35; 0.85 gives head-high bounce.
+- `xml/config/deliveries.xml` (`cc7e3c04d4e7cb0f30d6d6e99904efb9.xml`, directly in `data.gob`) has one `<Delivery>` row for each of 35 delivery types × 6 pitch types. Each row's `min`/`max` is the release speed in m/s (proven in-game), `hardness` is that delivery's bounce off that pitch, and `friction` is grip.
+- `xml/config/fastbowlers.xml` gives named bowlers their own top speed, `MaxReal` in m/s. `MaxFake` (mph) is only what the speed gun shows, so the speed gun can't confirm a speed change.
 - Shot behaviour lives in about 400 `<ShotAttributes>` XML files in `data.gob`. Each has `Yaw`/`Pitch`/`MinPower`/`MaxPower` per timing zone (Start, Early, Ideal, Late, End), for normal shots and six hits.
 - Fielding presets are `<fieldingoption>` XML files with x/y positions for `Fielder_0`–`Fielder_8`.
 - `.o` (models), `.fsh` (textures) and `.ffn` (fonts) are EA binary formats that BigTool moves but doesn't edit.
